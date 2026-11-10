@@ -7,6 +7,7 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(255) UNIQUE NOT NULL,
   nome VARCHAR(100) NOT NULL,
   pass_hash VARCHAR(255) NOT NULL,
+  is_admin INT NOT NULL DEFAULT 0,
   cpf_enc TEXT,
   phone_enc TEXT,
   addr_enc TEXT,

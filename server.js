@@ -84,6 +84,15 @@ const auth = w(async (req, res, next) => {
   next();
 });
 
+const adminAuth = w(async (req, res, next) => {
+  const uid = await getUid(req);
+  if (!uid) return res.status(401).json({ erro: 'Não autenticado' });
+  const u = await db.get('SELECT id, is_admin FROM users WHERE id=?', [uid]);
+  if (!u || !u.is_admin) return res.status(403).json({ erro: 'Acesso restrito ao administrador' });
+  req.uid = uid;
+  next();
+});
+
 /* ------------------------------------------------------------------ *
  * CSRF: double-submit cookie + checagem de Origin (A05)
  * ------------------------------------------------------------------ */
@@ -145,8 +154,8 @@ const DUMMY_HASH = bcrypt.hashSync('senha-falsa-para-igualar-tempo', BCRYPT_ROUN
 /* ----------------------------- Autenticação ----------------------------- */
 app.get('/api/sessao', w(async (req, res) => {
   const uid = await getUid(req);
-  const u = uid ? await db.get('SELECT nome FROM users WHERE id=?', [uid]) : null;
-  res.json(u ? { logado: true, nome: u.nome } : { logado: false });
+  const u = uid ? await db.get('SELECT nome, email, is_admin FROM users WHERE id=?', [uid]) : null;
+  res.json(u ? { logado: true, nome: u.nome, email: u.email, is_admin: Boolean(u.is_admin) } : { logado: false });
 }));
 
 app.post('/api/register', registerLimiter, w(async (req, res) => {
@@ -174,12 +183,12 @@ app.post('/api/register', registerLimiter, w(async (req, res) => {
 
 app.post('/api/login', loginLimiter, w(async (req, res) => {
   const b = B(req), email = normEmail(b.email);
-  const u = email ? await db.get('SELECT id,nome,pass_hash FROM users WHERE email=?', [email]) : null;
+  const u = email ? await db.get('SELECT id,nome,pass_hash,is_admin FROM users WHERE email=?', [email]) : null;
   // Sempre executa o bcrypt (mesmo sem usuário) para igualar o tempo de resposta
   const ok = await bcrypt.compare(typeof b.senha === 'string' ? b.senha.slice(0, 72) : '', u ? u.pass_hash : DUMMY_HASH);
   if (!u || !ok) throw new HttpErr(401, 'Credenciais inválidas');
   await newSession(res, u.id); // novo id a cada login (anti session fixation)
-  res.json({ ok: true, nome: u.nome });
+  res.json({ ok: true, nome: u.nome, is_admin: Boolean(u.is_admin) });
 }));
 
 app.post('/api/logout', auth, w(async (req, res) => {
@@ -342,6 +351,79 @@ app.get('/api/pedidos/:id', auth, w(async (req, res) => {
     itens: itens.map(i => ({ nome: i.nome, quantidade: i.qty, unitario: reais(i.unit_cents) })),
     subtotal: reais(o.subtotal_cents), frete: reais(o.frete_cents), total: reais(o.total_cents),
     endereco: addrRaw ? JSON.parse(addrRaw) : null
+  });
+}));
+
+/* -------------------------- Painel do Administrador -------------------------- */
+app.get('/api/admin/dashboard', adminAuth, w(async (req, res) => {
+  const uCount = await db.get('SELECT COUNT(*) AS total FROM users');
+  const pCount = await db.get('SELECT COUNT(*) AS total FROM products');
+  const oCount = await db.get('SELECT COUNT(*) AS total, COALESCE(SUM(total_cents), 0) AS revenue FROM orders');
+
+  const usersList = await db.all(
+    'SELECT id, nome, email, is_admin, created, (cpf_enc IS NOT NULL) AS has_cpf, (addr_enc IS NOT NULL) AS has_addr FROM users ORDER BY id DESC LIMIT 100'
+  );
+
+  const productsList = await db.all(
+    'SELECT p.id, p.nome, p.preco_cents, p.categoria, p.estoque, p.seller_id, u.nome AS vendedor_nome FROM products p LEFT JOIN users u ON u.id = p.seller_id ORDER BY p.id DESC LIMIT 100'
+  );
+
+  const ordersList = await db.all(
+    `SELECT o.id, o.user_id, u.nome AS cliente_nome, u.email AS cliente_email,
+            o.subtotal_cents, o.frete_cents, o.total_cents, o.created
+     FROM orders o
+     LEFT JOIN users u ON u.id = o.user_id
+     ORDER BY o.id DESC LIMIT 100`
+  );
+
+  const ordersWithItems = [];
+  for (const ord of ordersList) {
+    const items = await db.all('SELECT product_id, nome, qty, unit_cents FROM order_items WHERE order_id=?', [ord.id]);
+    ordersWithItems.push({
+      id: ord.id,
+      user_id: ord.user_id,
+      cliente_nome: ord.cliente_nome || ('Usuário #' + ord.user_id),
+      cliente_email: ord.cliente_email || '-',
+      subtotal: reais(ord.subtotal_cents),
+      frete: reais(ord.frete_cents),
+      total: reais(ord.total_cents),
+      data: new Date(Number(ord.created)).toLocaleString('pt-BR'),
+      timestamp: Number(ord.created),
+      status: deliveryStatus(Number(ord.created)),
+      itens: items.map(it => ({
+        id: it.product_id,
+        nome: it.nome,
+        quantidade: it.qty,
+        unitario: reais(it.unit_cents),
+        subtotal: reais(it.qty * it.unit_cents)
+      }))
+    });
+  }
+
+  res.json({
+    metrics: {
+      total_users: Number(uCount?.total || 0),
+      total_products: Number(pCount?.total || 0),
+      total_orders: Number(oCount?.total || 0),
+      total_revenue: reais(Number(oCount?.revenue || 0))
+    },
+    users: usersList.map(u => ({
+      id: u.id,
+      nome: u.nome,
+      email: u.email,
+      is_admin: Boolean(u.is_admin),
+      data: new Date(Number(u.created)).toLocaleString('pt-BR'),
+      cifrado: Boolean(u.has_cpf || u.has_addr)
+    })),
+    products: productsList.map(p => ({
+      id: p.id,
+      nome: p.nome,
+      categoria: p.categoria,
+      preco: reais(p.preco_cents),
+      estoque: p.estoque,
+      vendedor: p.vendedor_nome ? `${p.vendedor_nome} (#${p.seller_id})` : 'Sistema / Catálogo'
+    })),
+    orders: ordersWithItems
   });
 }));
 

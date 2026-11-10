@@ -27,11 +27,12 @@ const UFS = [
   'PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'
 ];
 
-const VIEWS = ['catalogo', 'carrinho', 'conta', 'vender', 'seguranca'];
+const VIEWS = ['catalogo', 'carrinho', 'conta', 'vender', 'seguranca', 'admin'];
 
 const S = {
   view: 'catalogo',
   accountTab: 'perfil', // 'perfil' | 'pedidos' (logado) ou 'login' | 'register' | 'forgot' | 'reset' (visitante)
+  adminTab: 'pedidos',  // 'pedidos' | 'usuarios' | 'produtos'
   products: [],
   cat: 'Todos',
   query: '',
@@ -39,6 +40,7 @@ const S = {
   cart: new Map(),
   uf: 'SP',
   user: null,
+  isAdmin: false,
   profile: null
 };
 
@@ -121,6 +123,7 @@ function switchView(viewName, { focusMain = false, subTab = null } = {}) {
   else if (viewName === 'conta') renderAccountScreen();
   else if (viewName === 'vender') renderVenderScreen();
   else if (viewName === 'seguranca') renderSegurancaScreen();
+  else if (viewName === 'admin') renderAdminScreen();
 
   if (focusMain) {
     const mainEl = $('#main-content');
@@ -151,9 +154,9 @@ $('#main-tabs').addEventListener('keydown', e => {
   }
 });
 
-// Atalhos globais de teclado (Alt+1..5 e / para busca)
+// Atalhos globais de teclado (Alt+1..6 e / para busca)
 document.addEventListener('keydown', e => {
-  if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-5]$/.test(e.key)) {
+  if (e.altKey && !e.ctrlKey && !e.metaKey && /^[1-6]$/.test(e.key)) {
     e.preventDefault();
     const targetView = VIEWS[Number(e.key) - 1];
     switchView(targetView, { focusMain: true });
@@ -524,10 +527,13 @@ function updateHeader() {
   if (S.user) {
     const first = S.user.split(' ')[0];
     btn.textContent = 'Minha Conta';
-    pill.textContent = `Logado: ${first}`;
+    pill.textContent = S.isAdmin ? `🛡️ Admin: ${first}` : `Logado: ${first}`;
+    if (S.isAdmin) pill.classList.add('admin-badge-on');
+    else pill.classList.remove('admin-badge-on');
   } else {
     btn.textContent = 'Entrar / Cadastrar';
     pill.textContent = 'Visitante';
+    pill.classList.remove('admin-badge-on');
   }
 }
 
@@ -541,6 +547,7 @@ async function loadProfile() {
 async function afterAuth() {
   const s = await api('/sessao');
   S.user = s.logado ? s.nome : null;
+  S.isAdmin = Boolean(s.is_admin);
   await loadProfile();
   updateHeader();
 }
@@ -939,12 +946,324 @@ function renderSegurancaScreen() {
   );
 }
 
+/* ------------------------------ TELA 6: PAINEL DO ADMINISTRADOR ------------------------------ */
+let adminRefreshTimer = null;
+
+async function renderAdminScreen() {
+  const container = $('#admin-screen-content');
+  if (!container) return;
+
+  if (adminRefreshTimer) {
+    clearInterval(adminRefreshTimer);
+    adminRefreshTimer = null;
+  }
+
+  // 1. Caso o usuário NÃO seja administrador: exibe login de administrador
+  if (!S.isAdmin) {
+    const emailInput = h('input', {
+      type: 'email',
+      placeholder: 'nelson.alves@ifsp.edu.br',
+      autocomplete: 'username',
+      value: 'nelson.alves@ifsp.edu.br'
+    });
+    const passInput = h('input', {
+      type: 'password',
+      placeholder: '••••••••••••',
+      autocomplete: 'current-password',
+      value: 'Ifsp100%Ifsp100%'
+    });
+    const errBox = h('div', { class: 'err', role: 'alert' });
+
+    const loginBtn = h('button', {
+      type: 'submit',
+      class: 'btn pri'
+    }, 'Entrar no Painel do Administrador');
+
+    const form = h('form', {
+      class: 'panel-surface',
+      onsubmit: async e => {
+        e.preventDefault();
+        errBox.textContent = '';
+        loginBtn.disabled = true;
+        try {
+          const res = await api('/login', {
+            method: 'POST',
+            body: { email: emailInput.value, senha: passInput.value }
+          });
+          if (!res.is_admin) {
+            throw new Error('Esta conta não possui privilégios de administrador.');
+          }
+          await afterAuth();
+          toast('Autenticado como Administrador');
+          renderAdminScreen();
+        } catch (err) {
+          errBox.textContent = err.message || 'Falha no login de administrador';
+        } finally {
+          loginBtn.disabled = false;
+        }
+      }
+    },
+      h('h2', {}, 'Acesso Restrito ao Administrador'),
+      h('p', { class: 'mute' }, 'Para auditar usuários, produtos e transações geradas pelo script e pelos compradores, autentique-se:'),
+      h('div', { style: 'background: rgba(96,165,250,.1); border: 1px solid rgba(96,165,250,.3); border-radius: 8px; padding: 12px; margin: 12px 0;' },
+        h('strong', { style: 'color: #93c5fd; display: block; margin-bottom: 4px;' }, '🔑 Credenciais de Acesso (Administrador):'),
+        h('div', { class: 'mute', style: 'font-size: 13px;' }, 'E-mail: ', h('code', { style: 'color: #fff;' }, 'nelson.alves@ifsp.edu.br')),
+        h('div', { class: 'mute', style: 'font-size: 13px;' }, 'Senha: ', h('code', { style: 'color: #fff;' }, 'Ifsp100%Ifsp100%'))
+      ),
+      h('div', { class: 'form-group', style: 'margin-bottom: 12px;' },
+        h('label', {}, 'E-mail Institucional:'),
+        emailInput
+      ),
+      h('div', { class: 'form-group', style: 'margin-bottom: 12px;' },
+        h('label', {}, 'Senha de Administrador:'),
+        passInput
+      ),
+      errBox,
+      h('div', { style: 'margin-top: 14px;' }, loginBtn)
+    );
+
+    container.replaceChildren(form);
+    return;
+  }
+
+  // 2. Usuário É administrador: carrega dados da API
+  container.replaceChildren(
+    h('div', { class: 'panel-surface', style: 'text-align: center; padding: 40px;' },
+      h('p', { class: 'mute' }, 'Carregando dados do banco de dados MySQL...')
+    )
+  );
+
+  try {
+    const data = await api('/admin/dashboard');
+
+    // Cards de KPI
+    const statsGrid = h('div', { class: 'admin-stats' },
+      h('div', { class: 'stat-card green' },
+        h('span', { class: 'stat-label' }, '💰 Faturamento Total'),
+        h('span', { class: 'stat-val' }, BRL(data.metrics.total_revenue)),
+        h('span', { class: 'stat-sub' }, 'Soma de todos os pedidos finalizados')
+      ),
+      h('div', { class: 'stat-card' },
+        h('span', { class: 'stat-label' }, '💳 Transações Realizadas'),
+        h('span', { class: 'stat-val' }, String(data.metrics.total_orders)),
+        h('span', { class: 'stat-sub' }, 'Compras registradas no banco')
+      ),
+      h('div', { class: 'stat-card blue' },
+        h('span', { class: 'stat-label' }, '👥 Usuários Cadastrados'),
+        h('span', { class: 'stat-val' }, String(data.metrics.total_users)),
+        h('span', { class: 'stat-sub' }, 'Contas com PII cifrada AES-256')
+      ),
+      h('div', { class: 'stat-card warn' },
+        h('span', { class: 'stat-label' }, '📦 Catálogo de Produtos'),
+        h('span', { class: 'stat-val' }, String(data.metrics.total_products)),
+        h('span', { class: 'stat-sub' }, 'Itens ativos para venda')
+      )
+    );
+
+    // Toolbar de controle
+    const refreshBtn = h('button', {
+      type: 'button',
+      class: 'btn',
+      onclick: () => renderAdminScreen()
+    }, '🔄 Atualizar Dados');
+
+    const autoRefreshCheckbox = h('input', {
+      type: 'checkbox',
+      id: 'chk-auto-refresh',
+      onchange: e => {
+        if (e.target.checked) {
+          adminRefreshTimer = setInterval(() => {
+            if (S.view === 'admin' && S.isAdmin) renderAdminScreen();
+          }, 10000);
+          toast('Atualização automática ativada (10s)');
+        } else {
+          if (adminRefreshTimer) clearInterval(adminRefreshTimer);
+          adminRefreshTimer = null;
+        }
+      }
+    });
+
+    const toolbar = h('div', { class: 'admin-toolbar' },
+      h('div', {},
+        h('strong', {}, 'Banco MySQL: '),
+        h('span', { class: 'mute' }, `kaubum · Última atualização às ${new Date().toLocaleTimeString('pt-BR')}`)
+      ),
+      h('div', { class: 'admin-toolbar-right' },
+        h('label', { style: 'display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--mute); cursor: pointer;' },
+          autoRefreshCheckbox,
+          'Auto-atualizar (10s)'
+        ),
+        refreshBtn
+      )
+    );
+
+    // Abas de visualização
+    const subtabsHolder = h('div', { class: 'subtabs', role: 'tablist' });
+    const viewsAvailable = [
+      { id: 'pedidos', label: `💳 Transações / Compras (${data.orders.length})` },
+      { id: 'usuarios', label: `👥 Usuários Registrados (${data.users.length})` },
+      { id: 'produtos', label: `📦 Catálogo de Produtos (${data.products.length})` }
+    ];
+
+    const contentHolder = h('div', {});
+
+    function renderActiveTab() {
+      for (const b of subtabsHolder.children) {
+        const on = b.dataset.sub === S.adminTab;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-selected', String(on));
+      }
+
+      if (S.adminTab === 'pedidos') {
+        if (!data.orders.length) {
+          contentHolder.replaceChildren(h('p', { class: 'mute', style: 'padding: 20px 0;' }, 'Nenhuma transação registrada no banco ainda. Inicie o script de simulação para gerar transações automaticamente.'));
+          return;
+        }
+        const rows = data.orders.map(o => {
+          const itemsList = h('ul', { class: 'order-items-list' },
+            ...o.itens.map(i => h('li', {}, h('strong', {}, `${i.quantidade}x `), i.nome, ` (${BRL(i.unitario)})`))
+          );
+          return h('tr', {},
+            h('td', {}, h('strong', {}, `#${o.id}`)),
+            h('td', {}, o.data),
+            h('td', {},
+              h('div', { style: 'font-weight: 600;' }, o.cliente_nome),
+              h('div', { class: 'mute', style: 'font-size: 12px;' }, o.cliente_email)
+            ),
+            h('td', {}, itemsList),
+            h('td', {}, BRL(o.frete)),
+            h('td', {}, h('strong', { style: 'color: var(--ok);' }, BRL(o.total))),
+            h('td', {}, h('span', { class: 'badge status' }, o.status))
+          );
+        });
+
+        const table = h('div', { class: 'data-table-wrapper' },
+          h('table', { class: 'data-table' },
+            h('thead', {},
+              h('tr', {},
+                h('th', {}, 'ID'),
+                h('th', {}, 'Data / Hora'),
+                h('th', {}, 'Cliente'),
+                h('th', {}, 'Itens Comprados'),
+                h('th', {}, 'Frete'),
+                h('th', {}, 'Total'),
+                h('th', {}, 'Status')
+              )
+            ),
+            h('tbody', {}, ...rows)
+          )
+        );
+        contentHolder.replaceChildren(table);
+      } else if (S.adminTab === 'usuarios') {
+        const rows = data.users.map(u => {
+          return h('tr', {},
+            h('td', {}, `#${u.id}`),
+            h('td', {}, h('strong', {}, u.nome)),
+            h('td', {}, u.email),
+            h('td', {}, u.data),
+            h('td', {},
+              h('span', { class: 'badge ' + (u.is_admin ? 'admin' : 'user') },
+                u.is_admin ? '👑 Administrador' : 'Cliente'
+              )
+            ),
+            h('td', {},
+              h('span', { class: 'badge ' + (u.cifrado ? 'encrypted' : 'plain') },
+                u.cifrado ? '🔒 AES-256-GCM Ativo' : 'Básico'
+              )
+            )
+          );
+        });
+
+        const table = h('div', { class: 'data-table-wrapper' },
+          h('table', { class: 'data-table' },
+            h('thead', {},
+              h('tr', {},
+                h('th', {}, 'ID'),
+                h('th', {}, 'Nome'),
+                h('th', {}, 'E-mail'),
+                h('th', {}, 'Cadastro em'),
+                h('th', {}, 'Perfil / Role'),
+                h('th', {}, 'Proteção PII')
+              )
+            ),
+            h('tbody', {}, ...rows)
+          )
+        );
+        contentHolder.replaceChildren(table);
+      } else if (S.adminTab === 'produtos') {
+        const rows = data.products.map(p => {
+          return h('tr', {},
+            h('td', {}, `#${p.id}`),
+            h('td', {}, h('strong', {}, p.nome)),
+            h('td', {}, h('span', { class: 'chip' }, p.categoria)),
+            h('td', {}, h('strong', { style: 'color: #60a5fa;' }, BRL(p.preco))),
+            h('td', {}, p.estoque > 0 ? `${p.estoque} un.` : h('span', { style: 'color: var(--bad);' }, 'Esgotado')),
+            h('td', { class: 'mute' }, p.vendedor)
+          );
+        });
+
+        const table = h('div', { class: 'data-table-wrapper' },
+          h('table', { class: 'data-table' },
+            h('thead', {},
+              h('tr', {},
+                h('th', {}, 'ID'),
+                h('th', {}, 'Nome do Produto'),
+                h('th', {}, 'Categoria'),
+                h('th', {}, 'Preço'),
+                h('th', {}, 'Estoque'),
+                h('th', {}, 'Vendedor / Origem')
+              )
+            ),
+            h('tbody', {}, ...rows)
+          )
+        );
+        contentHolder.replaceChildren(table);
+      }
+    }
+
+    for (const v of viewsAvailable) {
+      const b = h('button', {
+        class: 'subtab' + (S.adminTab === v.id ? ' on' : ''),
+        type: 'button',
+        'data-sub': v.id,
+        role: 'tab',
+        'aria-selected': String(S.adminTab === v.id),
+        onclick: () => {
+          S.adminTab = v.id;
+          renderActiveTab();
+        }
+      }, v.label);
+      subtabsHolder.append(b);
+    }
+
+    renderActiveTab();
+
+    container.replaceChildren(
+      statsGrid,
+      toolbar,
+      subtabsHolder,
+      contentHolder
+    );
+  } catch (err) {
+    container.replaceChildren(
+      h('div', { class: 'panel-surface' },
+        h('p', { class: 'err', role: 'alert' }, `Erro ao carregar dados administrativos: ${err.message}`),
+        h('button', { class: 'btn', type: 'button', onclick: () => renderAdminScreen() }, 'Tentar novamente')
+      )
+    );
+  }
+}
+
 /* ------------------------------ Inicialização ------------------------------ */
 (async function init() {
   try { await loadProducts(); } catch { toast('Não foi possível carregar os produtos', true); }
   try {
     const s = await api('/sessao');
-    if (s.logado) { S.user = s.nome; await loadProfile(); }
+    if (s.logado) {
+      S.user = s.nome;
+      S.isAdmin = Boolean(s.is_admin);
+      await loadProfile();
+    }
   } catch { /* visitante */ }
   updateHeader();
   renderChips();

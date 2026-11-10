@@ -59,6 +59,11 @@
           <span class="tab-label">5. Auditoria &amp; Segurança</span>
           <kbd class="kbd-hint" aria-hidden="true">Alt+5</kbd>
         </button>
+        <button id="tab-btn-admin" class="nav-tab" role="tab" type="button"
+          aria-selected="false" aria-controls="view-admin" data-view="admin" tabindex="-1">
+          <span class="tab-label">🛡️ 6. Painel Admin</span>
+          <kbd class="kbd-hint" aria-hidden="true">Alt+6</kbd>
+        </button>
       </div>
     </nav>
   </header>
@@ -169,6 +174,19 @@
 
       <div id="seguranca-screen-content"></div>
     </section>
+
+    <!-- ==================== TELA 6: PAINEL DO ADMINISTRADOR ==================== -->
+    <section id="view-admin" class="view-panel" role="tabpanel" aria-labelledby="tab-btn-admin" hidden>
+      <div class="view-header">
+        <div>
+          <span class="eyebrow">Gestão Corporativa &amp; Monitoramento de Dados</span>
+          <h1>Painel de Controle do Administrador</h1>
+          <p class="mute">Visualização em tempo real dos usuários, produtos e transações gravados no banco de dados.</p>
+        </div>
+      </div>
+
+      <div id="admin-screen-content"></div>
+    </section>
   </main>
 
   <footer class="site-footer" role="contentinfo">
@@ -178,7 +196,7 @@
         <span><strong>Defesas Ativas:</strong> AES-256-GCM · Bcrypt (12 rounds) · Rate Limit · Anti-CSRF · CSP Restrita</span>
       </div>
       <div class="mute">
-        Atalhos de acessibilidade: <kbd>Alt+1</kbd> a <kbd>Alt+5</kbd> para alternar telas · <kbd>/</kbd> para buscar produtos
+        Atalhos de acessibilidade: <kbd>Alt+1</kbd> a <kbd>Alt+6</kbd> para alternar telas · <kbd>/</kbd> para buscar produtos
       </div>
     </div>
   </footer>

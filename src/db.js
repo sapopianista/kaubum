@@ -68,6 +68,7 @@ if (DB_CLIENT === 'mysql') {
       }
     },
     async init(catalog) {
+      const bcrypt = require('bcryptjs');
       // Criação das tabelas no MySQL se não existirem
       await pool.query(`
         CREATE TABLE IF NOT EXISTS users (
@@ -75,6 +76,7 @@ if (DB_CLIENT === 'mysql') {
           email VARCHAR(255) UNIQUE NOT NULL,
           nome VARCHAR(100) NOT NULL,
           pass_hash VARCHAR(255) NOT NULL,
+          is_admin INT NOT NULL DEFAULT 0,
           cpf_enc TEXT,
           phone_enc TEXT,
           addr_enc TEXT,
@@ -82,6 +84,9 @@ if (DB_CLIENT === 'mysql') {
           created BIGINT NOT NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
       `);
+      try {
+        await pool.query('ALTER TABLE users ADD COLUMN is_admin INT NOT NULL DEFAULT 0');
+      } catch (_) {}
       await pool.query(`
         CREATE TABLE IF NOT EXISTS sessions (
           id_hash VARCHAR(64) PRIMARY KEY,
@@ -155,6 +160,27 @@ if (DB_CLIENT === 'mysql') {
           p.imagem_url || ''
         ]);
       }
+
+      // Semeia usuários padrão de teste (admin e aluno)
+      const { enc } = require('./crypto');
+      const adminHash = await bcrypt.hash('Ifsp100%Ifsp100%', 8);
+      const alunoHash = await bcrypt.hash('AlunoSeguro#123', 8);
+
+      await pool.execute(`
+        INSERT INTO users(id, email, nome, pass_hash, is_admin, created)
+        VALUES(1, 'nelson.alves@ifsp.edu.br', 'Nelson Alves', ?, 1, ?)
+        ON DUPLICATE KEY UPDATE email=VALUES(email), nome=VALUES(nome), is_admin=1, pass_hash=VALUES(pass_hash)
+      `, [adminHash, Date.now()]);
+
+      const alunoAddr = JSON.stringify({ cep: '01001000', rua: 'Praça da Sé', numero: '100', complemento: 'Lab 2', bairro: 'Sé', cidade: 'São Paulo', uf: 'SP' });
+      const alunoCard = JSON.stringify({ numero: '4532015112830366', titular: 'ALUNO TESTE', validade: '12/30' });
+
+      await pool.execute(`
+        INSERT INTO users(id, email, nome, pass_hash, is_admin, cpf_enc, phone_enc, addr_enc, card_enc, created)
+        VALUES(2, 'aluno@kaubum.com.br', 'Aluno Teste', ?, 0, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE pass_hash=VALUES(pass_hash)
+      `, [alunoHash, enc('52998224725', 'u2:cpf'), enc('11999998888', 'u2:telefone'), enc(alunoAddr, 'u2:endereco'), enc(alunoCard, 'u2:cartao'), Date.now()]);
+
       console.log(`[BANCO] Conectado ao MySQL com sucesso (banco: ${process.env.DB_NAME || 'kaubum'})`);
     },
     async close() {
@@ -197,9 +223,10 @@ if (DB_CLIENT === 'mysql') {
       }
     },
     async init(catalog) {
+      const bcrypt = require('bcryptjs');
       sdb.exec(`
         CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, email TEXT UNIQUE NOT NULL, nome TEXT NOT NULL, pass_hash TEXT NOT NULL,
-          cpf_enc TEXT, phone_enc TEXT, addr_enc TEXT, card_enc TEXT, created INTEGER NOT NULL);
+          is_admin INTEGER NOT NULL DEFAULT 0, cpf_enc TEXT, phone_enc TEXT, addr_enc TEXT, card_enc TEXT, created INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS sessions(id_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
         CREATE TABLE IF NOT EXISTS reset_tokens(token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL, used INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, nome TEXT NOT NULL, preco_cents INTEGER NOT NULL CHECK(preco_cents > 0),
@@ -210,6 +237,10 @@ if (DB_CLIENT === 'mysql') {
         CREATE TABLE IF NOT EXISTS order_items(order_id INTEGER NOT NULL REFERENCES orders(id), product_id INTEGER NOT NULL, nome TEXT NOT NULL,
           qty INTEGER NOT NULL, unit_cents INTEGER NOT NULL);
       `);
+      try {
+        sdb.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0;');
+      } catch (_) {}
+
       const seed = sdb.prepare(`
         INSERT INTO products(id,nome,preco_cents,categoria,estoque,descricao,imagem_url,seller_id)
         VALUES(?,?,?,?,?,?,?,NULL) ON CONFLICT(id) DO UPDATE SET nome=excluded.nome, preco_cents=excluded.preco_cents,
@@ -219,6 +250,24 @@ if (DB_CLIENT === 'mysql') {
       for (const p of catalog) {
         seed.run(p.id, p.nome, Math.round(p.preco * 100), p.categoria, p.estoque, p.descricao || '', p.imagem_url || '');
       }
+
+      // Semeia usuários padrão de teste (admin e aluno)
+      const { enc } = require('./crypto');
+      const adminHash = await bcrypt.hash('Ifsp100%Ifsp100%', 8);
+      const alunoHash = await bcrypt.hash('AlunoSeguro#123', 8);
+
+      const seedUser = sdb.prepare(`
+        INSERT INTO users(id, email, nome, pass_hash, is_admin, cpf_enc, phone_enc, addr_enc, card_enc, created)
+        VALUES(?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET email=excluded.email, nome=excluded.nome, pass_hash=excluded.pass_hash, is_admin=excluded.is_admin
+      `);
+
+      const alunoAddr = JSON.stringify({ cep: '01001000', rua: 'Praça da Sé', numero: '100', complemento: 'Lab 2', bairro: 'Sé', cidade: 'São Paulo', uf: 'SP' });
+      const alunoCard = JSON.stringify({ numero: '4532015112830366', titular: 'ALUNO TESTE', validade: '12/30' });
+
+      seedUser.run(1, 'nelson.alves@ifsp.edu.br', 'Nelson Alves', adminHash, 1, null, null, null, null, Date.now());
+      seedUser.run(2, 'aluno@kaubum.com.br', 'Aluno Teste', alunoHash, 0, enc('52998224725', 'u2:cpf'), enc('11999998888', 'u2:telefone'), enc(alunoAddr, 'u2:endereco'), enc(alunoCard, 'u2:cartao'), Date.now());
+
       console.log(`[BANCO] Conectado ao SQLite (path: ${dbPath})`);
     },
     async close() {

@@ -5,8 +5,10 @@
   "main": "server.js",
   "private": true,
   "scripts": {
-    "start": "node server.js",
-    "simulate": "node traffic-generator.js",
+    "start": "node --env-file=.env server.js",
+    "simulate": "node --env-file=.env traffic-generator.js",
+    "simulate:once": "node --env-file=.env traffic-generator.js --once",
+    "cron": "node --env-file=.env traffic-generator.js",
     "test": "node --test"
   },
   "engines": {

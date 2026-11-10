@@ -227,4 +227,29 @@ describe('4. Integração HTTP & Fluxo Completo de E-commerce (server.js)', () =
     const sessAfter = await req('/api/sessao');
     assert.equal(sessAfter.data.logado, false);
   });
+
+  it('permite login do administrador e acesso ao dashboard administrativo', async () => {
+    // Tenta acessar sem autenticação de admin (deve ser 401)
+    const neg = await req('/api/admin/dashboard');
+    assert.equal(neg.status, 401);
+
+    // Faz login como admin
+    const adminLogin = await req('/api/login', {
+      method: 'POST',
+      body: { email: 'nelson.alves@ifsp.edu.br', senha: 'Ifsp100%Ifsp100%' }
+    });
+    assert.equal(adminLogin.status, 200);
+    assert.equal(adminLogin.data.is_admin, true);
+
+    // Consulta dashboard de admin
+    const dash = await req('/api/admin/dashboard');
+    assert.equal(dash.status, 200);
+    assert.ok(dash.data.metrics.total_users >= 1);
+    assert.ok(dash.data.metrics.total_products >= 1);
+    assert.ok(Array.isArray(dash.data.users));
+    assert.ok(Array.isArray(dash.data.products));
+    assert.ok(Array.isArray(dash.data.orders));
+
+    await req('/api/logout', { method: 'POST' });
+  });
 });
